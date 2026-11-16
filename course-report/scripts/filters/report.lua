@@ -87,6 +87,21 @@ local function number_figure(f)
   return f
 end
 
+-- 行内代码（反引号）用 \texttt 排版，不走 listings 的 \lstinline。
+-- 原因：ctex/xeCJK 的中文段落里，\lstinline 会吞掉 ASCII 空格
+-- （如 `set RHOSTS 1.2.3.4` 被挤成 setRHOSTS1.2.3.4），\texttt 不受影响，
+-- 且能在空格处正常换行。代码块（CodeBlock）不受影响，仍由 listings 排版。
+local ttesc = {
+  ["\\"] = "\\textbackslash{}", ["{"] = "\\{", ["}"] = "\\}",
+  ["$"] = "\\$", ["&"] = "\\&", ["%"] = "\\%", ["#"] = "\\#",
+  ["_"] = "\\_", ["~"] = "\\textasciitilde{}", ["^"] = "\\textasciicircum{}",
+}
+
+local function inline_code(el)
+  local s = el.text:gsub("[\\{}%$&%%#_~%^]", function(c) return ttesc[c] end)
+  return pandoc.RawInline("latex", "\\texttt{" .. s .. "}")
+end
+
 -- 正文引用 [1]、[2][3] → 上标角标（参考文献节内的条目编号不动）。只认单个数字一对括号，
 -- 多篇连引写成 [4][5]，不用 [4,5] / [1-3]。
 -- 紧跟在英文字母/数字后的 [0] 之类（如 a[0]）视为下标写法，不转换。
@@ -153,5 +168,6 @@ end
 return {
   { Meta = read_meta },
   { Pandoc = superscript_cites },
-  { Header = number_header, Table = number_table, Figure = number_figure },
+  { Header = number_header, Table = number_table, Figure = number_figure,
+    Code = inline_code },
 }

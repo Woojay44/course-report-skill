@@ -14,7 +14,7 @@ description: 中文课程报告的排版与交付：把结构化 Markdown 排成
 
 ## 流程总览
 
-结构化 Markdown → `build_report.py`：读 front matter → 生成封面/摘要 → pandoc 把正文转成 LaTeX 片段（Lua 过滤器加中文编号与图表号，listings 排代码）→ 套 `templates/latex/report.tmpl.tex` 模板 → xelatex 跑两遍出 PDF。
+结构化 Markdown → `build_report.py`：读 front matter → 生成封面/摘要 → pandoc 把正文转成 LaTeX 片段（Lua 过滤器加中文编号与图表号、行内代码用 \texttt，listings 排代码块）→ 套 `templates/latex/report.tmpl.tex` 模板 → xelatex 跑两遍出 PDF。
 
 开始前先运行一次 `python scripts/probe_env.py`，读“注意”行（缺 pandoc / xelatex / TeX 宏包 / 字体会影响哪一步）。
 
