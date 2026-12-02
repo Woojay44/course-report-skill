@@ -38,9 +38,17 @@ description: 中文课程报告的排版与交付：把结构化 Markdown 排成
 
 可选参数：`--numbering cn|decimal|manual`（标题编号）、`--class-opts "11pt,a4paper"`（文档类选项）、`--no-cover`、`--no-toc`、`--keep-tex`、`--cite-style superscript|plain|footnote`、`--force`。
 
-### 课程格式和默认不一样时
+### 用户给了模板或格式要求时：一定按模板来
 
-先查下面能不能用 front matter 直接满足（写法见 `references/markdown-spec.md`），满足不了再改 `out/work/*.tex`：
+模板（Word / PDF 范文、格式说明、老师通知）优先于本 skill 的一切默认值，包括封面、目录、引用体例。skill 只是排版工具，按模板灵活调整，不让模板迁就 skill。
+
+1. **逐项列出模板要求**，做成对照表“项目｜模板要求｜实现方式｜实测结果”。至少覆盖：纸张页边距、封面有无与内容、题目、作者行、摘要与关键词（格式、个数）、各级标题（字体、字号、对齐、编号样式、段前段后）、正文字体字号、行距、首行缩进、页眉页脚、页码、图表题位置与字号、引用体例、参考文献格式。
+   - Word 模板要读 docx 里的实际值（run 的字号、`w:spacing`、`w:ind`、文档网格 `w:docGrid`），不只看文字描述；Word“单倍行距”在有文档网格时按网格算（如五号单倍实际约 15.6 bp）。
+   - 模板里文字描述和示例排版互相矛盾时，列出来问用户以哪个为准，不自己挑。
+2. **先用 front matter 选项实现**（下表），选项满足不了的，用 `--keep-tex` 生成后在 `out/work/*.tex` 上打补丁（导言区 `\ctexset` 改标题样式、`\fancyhead` 改页眉等），xelatex 编两遍。
+3. **逐项实测核对**：用 PyMuPDF 量 PDF 的字号、基线间距、页边距，对照第 1 步的表逐项填“实测结果”；不一致就回第 2 步。交付时附这张表的结论（全部符合，或哪项有意偏离、为什么）。
+
+front matter 能直接满足的常见要求（写法见 `references/markdown-spec.md`）：
 
 | 课程要求 | 写法 |
 |---|---|
