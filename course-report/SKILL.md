@@ -34,7 +34,8 @@ description: 中文课程报告的排版与交付：把结构化 Markdown 排成
 3. 姓名、学号、时区取自 `templates/defaults.local.yaml`（用户本人的默认署名，不进 git；没有时退回 `templates/defaults.yaml` 的示例值，脚本会提示）；`date: auto`（默认）按该时区取当天。用户本次另有说明（例如换人署名）时，在 front matter 里用 `author`、`student_id`、`cover_fields` 覆盖，不要改 defaults 文件。用户要求修改自己的默认署名时，改 `defaults.local.yaml`。
 4. 读脚本输出：带“警告”“提示”的行必须处理或在交付时说明（包括“还有 N 处占位符”“图片文件不存在”）。xelatex 编译报错时，脚本会打印日志里的报错行，并指向 `out/work/<名称>.log`。
 5. 逐页检查 PDF：`python scripts/preview_pages.py out/<名称>.pdf` 把每页转成 PNG 后看图，见下方“验收”。
-6. 交付 `out/<名称>.pdf`。中间文件（`.tex`、`.log` 等）在 `out/work/` 下，便于排查，不必交付。
+6. 交付检查：`python scripts/check_delivery.py out/<名称>.pdf [代码包.zip 等其他要提交的文件]`。查四项：工具痕迹（claude、codex、助手、无头浏览器、本机路径、PROGRESS.md 等过程文件）、PDF 元数据、正文提到的图表号是否都有题注且编号连续、非末页页底留白。`[问题]` 必须修掉；报告主题本身在讨论某个词（如论文讨论 ChatGPT）时，确认是正文内容后用 `--allow 词` 豁免，并在交付说明里写一句。`[警告]` 逐条看过再定。
+7. 交付 `out/<名称>.pdf`。没给过文件命名规则时先问用户。中间文件（`.tex`、`.log` 等）在 `out/work/` 下，便于排查，不必交付。
 
 可选参数：`--numbering cn|decimal|manual`（标题编号）、`--class-opts "11pt,a4paper"`（文档类选项）、`--no-cover`、`--no-toc`、`--keep-tex`、`--cite-style superscript|plain|footnote`、`--force`。
 
@@ -95,7 +96,7 @@ front matter 能直接满足的常见要求（写法见 `references/markdown-spe
 
 读脚本输出里的“警告：字体缺字形”：列出的字符在 PDF 里会直接消失，必须处理（常见希腊字母、≈ ≤ ≥ ′ 已自动转数学）。
 
-改过脚本或模板、或怀疑环境有问题时运行 `python scripts/selftest.py`：用 `tests/` 下五份样例（完整样例、无封面变体、踩坑回归、定制选项、页下注）跑完整流程，检查结构、版面、各开关与已知坑共 39 项，结果为 PASS / FAIL。
+改过脚本或模板、或怀疑环境有问题时运行 `python scripts/selftest.py`：用 `tests/` 下五份样例（完整样例、无封面变体、踩坑回归、定制选项、页下注）跑完整流程，检查结构、版面、各开关、已知坑与交付检查共 40 项，结果为 PASS / FAIL。
 
 ## 交付说明（至多三行）
 

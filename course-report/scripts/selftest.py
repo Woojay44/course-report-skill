@@ -84,6 +84,12 @@ def main():
         else:
             print("  [SKIP] 越界检查（缺 pymupdf）")
 
+        # 交付检查：skill 自己产出的样例 PDF 不应有任何问题或警告
+        r = subprocess.run([sys.executable, str(HERE / "check_delivery.py"), str(pdf)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=child_env)
+        check("交付检查：样例 PDF 无问题无警告",
+              r.returncode == 0 and "问题 0 项，警告 0 项" in r.stdout, r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr[-200:])
+
     variant = SKILL / "tests" / "variant.md"
     with tempfile.TemporaryDirectory() as td:
         out = Path(td)
