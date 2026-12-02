@@ -25,13 +25,18 @@ local function cn_num(n)
   return tostring(n)
 end
 
+local cite_style = "superscript"
+
 local function read_meta(meta)
   if meta.numbering then
     scheme = pandoc.utils.stringify(meta.numbering)
-    -- 读完就删：避免未知元数据流进 pandoc 的输出
-    meta.numbering = nil
-    return meta
   end
+  if meta.cite_style then
+    cite_style = pandoc.utils.stringify(meta.cite_style)
+  end
+  -- 读完就删：避免未知元数据流进 pandoc 的输出
+  meta.numbering, meta.cite_style = nil, nil
+  return meta
 end
 
 local function number_header(h)
@@ -99,7 +104,56 @@ local ttesc = {
 
 local function inline_code(el)
   local s = el.text:gsub("[\\{}%$&%%#_~%^]", function(c) return ttesc[c] end)
+  -- 不含空格的长路径/网址/请求原文没有断点，会直接冲出版心：在 / . _ - = & ? 之后允许断行
+  s = s:gsub("([/%.%-=%?])", "%1\\allowbreak{}")
+  s = s:gsub("\\_", "\\_\\allowbreak{}"):gsub("\\&", "\\&\\allowbreak{}")
   return pandoc.RawInline("latex", "\\texttt{" .. s .. "}")
+end
+
+-- 正文字体（Latin Modern）没有希腊字母、≈、′ 等字形，xelatex 只在日志里报 Missing character，
+-- PDF 里字直接消失。这里把常见的几个换成数学模式。
+local mathchars = {
+  ["α"] = "\\alpha", ["β"] = "\\beta", ["γ"] = "\\gamma", ["δ"] = "\\delta",
+  ["ε"] = "\\varepsilon", ["ζ"] = "\\zeta", ["η"] = "\\eta", ["θ"] = "\\theta",
+  ["ι"] = "\\iota", ["κ"] = "\\kappa", ["λ"] = "\\lambda", ["μ"] = "\\mu",
+  ["ν"] = "\\nu", ["ξ"] = "\\xi", ["π"] = "\\pi", ["ρ"] = "\\rho",
+  ["σ"] = "\\sigma", ["τ"] = "\\tau", ["υ"] = "\\upsilon", ["φ"] = "\\varphi",
+  ["χ"] = "\\chi", ["ψ"] = "\\psi", ["ω"] = "\\omega",
+  ["Γ"] = "\\Gamma", ["Δ"] = "\\Delta", ["Θ"] = "\\Theta", ["Λ"] = "\\Lambda",
+  ["Ξ"] = "\\Xi", ["Π"] = "\\Pi", ["Σ"] = "\\Sigma", ["Φ"] = "\\Phi",
+  ["Ψ"] = "\\Psi", ["Ω"] = "\\Omega",
+  ["≈"] = "\\approx", ["≤"] = "\\leq", ["≥"] = "\\geq", ["≠"] = "\\neq",
+  ["′"] = "'", ["″"] = "''", ["∞"] = "\\infty", ["→"] = "\\rightarrow",
+}
+
+local function math_chars(el)
+  if not el.text:find("[\206\207\226]") then return nil end  -- 快速跳过：只看可能的 UTF-8 首字节
+  local out, buf, changed = pandoc.Inlines({}), {}, false
+  for _, cp in utf8.codes(el.text) do
+    local ch = utf8.char(cp)
+    local m = mathchars[ch]
+    if m then
+      if #buf > 0 then out:insert(pandoc.Str(table.concat(buf))); buf = {} end
+      out:insert(pandoc.Math("InlineMath", m))
+      changed = true
+    else
+      buf[#buf + 1] = ch
+    end
+  end
+  if not changed then return nil end
+  if #buf > 0 then out:insert(pandoc.Str(table.concat(buf))) end
+  return out
+end
+
+-- pandoc 的 smart 会把中文引号也转成 LaTeX 的 ``…''（排出来是西文弯引号），
+-- 英文直引号 "…" 交给 LaTeX 又会变成两个右引号。统一输出成中文全角引号。
+local function quoted(el)
+  local l, r = "“", "”"
+  if el.quotetype == "SingleQuote" then l, r = "‘", "’" end
+  local res = pandoc.Inlines({pandoc.Str(l)})
+  res:extend(el.content)
+  res:insert(pandoc.Str(r))
+  return res
 end
 
 -- 正文引用 [1]、[2][3] → 上标角标（参考文献节内的条目编号不动）。只认单个数字一对括号，
@@ -150,7 +204,35 @@ local function cite_inlines(inlines)
   return changed and res or nil
 end
 
+-- 页下注体例：注号紧贴句末最后一个字、放在标点前（“……事实①。”）；
+-- 引号、书名号、括号等收尾符号之后的注号保持在外面（引文角标惯例）。
+local fn_punct = {["，"] = true, ["。"] = true, ["；"] = true, ["："] = true,
+                  ["、"] = true, ["！"] = true, ["？"] = true}
+
+local function notes_before_punct(inlines)
+  local changed = false
+  for i = 2, #inlines do
+    local prev, cur = inlines[i - 1], inlines[i]
+    if cur.t == "Note" and prev.t == "Str" then
+      local last_cp = nil
+      for _, cp in utf8.codes(prev.text) do last_cp = cp end
+      local last = last_cp and utf8.char(last_cp)
+      if last and fn_punct[last] and #prev.text > #last then
+        prev.text = prev.text:sub(1, #prev.text - #last)
+        inlines[i - 1], inlines[i] = prev, cur
+        table.insert(inlines, i + 1, pandoc.Str(last))
+        changed = true
+      end
+    end
+  end
+  return changed and inlines or nil
+end
+
 local function superscript_cites(doc)
+  if cite_style == "footnote" then
+    return doc:walk({ Inlines = notes_before_punct })
+  end
+  if cite_style ~= "superscript" then return doc end
   local in_refs = false
   for i, blk in ipairs(doc.blocks) do
     if blk.t == "Header" and blk.level == 1 then
@@ -169,5 +251,5 @@ return {
   { Meta = read_meta },
   { Pandoc = superscript_cites },
   { Header = number_header, Table = number_table, Figure = number_figure,
-    Code = inline_code },
+    Code = inline_code, Str = math_chars, Quoted = quoted },
 }

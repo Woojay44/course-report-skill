@@ -9,6 +9,20 @@
 - **`File 'xxx.sty' not found`**：缺 TeX 宏包。TinyTeX 用 `tlmgr install <包名>` 安装（先 `tlmgr update --self`）。先跑 `python scripts/probe_env.py` 看“缺 TeX 宏包”一行列出的全部缺失项。
 - **`Undefined control sequence`**：多为片段里出现了模板未定义的宏。模板导言区已自备 `\tightlist`、`\real`、`\passthrough`、`\pandocbounded`；若 pandoc 片段用到别的宏，在 `templates/latex/report.tmpl.tex` 导言区补 `\providecommand`。
 - **路径里的反斜杠被当控制序列**：传给 xelatex 的路径必须用正斜杠（`toolchain.run_xelatex` 已处理；手动调用时注意）。
+- **`No counter 'none' defined`**：无题注表格引起，模板已定义 `none` 计数器修复；手写或从旧模板复制的 tex 里遇到，在导言区加 `\newcounter{none}`。
+- **退出码 5，“在上次生成后被改过”**：`out/work/<名称>.tex` 被手改过，脚本拒绝覆盖。见 SKILL.md“改过 out/work/*.tex 之后”。
+
+## 字符消失（字体缺字形）
+
+正文西文字体 Latin Modern 没有希腊字母、≈、′ 等字形，xelatex 只在日志里写 `Missing character`，PDF 里字直接不见。构建脚本会扫日志并打印“警告：字体缺字形”和具体字符。常见的已自动转成数学符号；其他的在 md 里改成 `$...$`（如 `$\partial$`）。
+
+## 页底大片留白 / 图离正文太远
+
+- 默认浮动参数下图一般就在引用处附近（最多晚一页）。**不要全局改成 `[H]`**：放不下的图会整张跳到下一页，上一页底部空出 30% 左右。
+- 某张图跳页、留出空白：先在 md 里缩图（`![图题](a.png){width=70%}`），让它放进当前页。
+- 正文写“上图”的图必须紧跟，才单独把它改成 `[H]`（在 tex 里把 `\begin{figure}` 改为 `\begin{figure}[H]`）。写“如下图”的图允许浮动（浮动只会往后挪）。
+- 执行回显、终端输出这类只有几行的截图，截成矮条（矮视口、不截整页），不要带一大片空白。
+- 表格里有很高的行时，整张 longtable 会被推到下一页：加宽主要文字列（分隔行多写短横线）、压低行高。
 
 ## 图片找不到 / 图片越界
 

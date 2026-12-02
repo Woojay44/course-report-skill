@@ -15,6 +15,7 @@ python scripts/build_report.py report.md --out out/
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -242,6 +243,10 @@ def main():
     ap.add_argument("--no-cover", action="store_true")
     ap.add_argument("--no-toc", action="store_true")
     ap.add_argument("--keep-tex", action="store_true")
+    ap.add_argument("--cite-style", choices=["superscript", "plain", "footnote"],
+                    help="正文引用体例：上标角标（默认）/ 平排 [1] / 页下注（①②每页重排）")
+    ap.add_argument("--force", action="store_true",
+                    help="out/work 下的 .tex 被手改过时仍然覆盖（默认拒绝，以免丢掉手改）")
     opts = ap.parse_args()
 
     pandoc = find_pandoc()
@@ -271,6 +276,9 @@ def main():
     class_opts = opts.class_opts or as_text(meta.get("class_opts")) or "11pt,a4paper"
     want_cover = not opts.no_cover and meta.get("cover") is not False
     want_toc = not opts.no_toc and meta.get("toc") is not False
+    cite_style = opts.cite_style or as_text(meta.get("cite_style")) or "superscript"
+    if cite_style not in ("superscript", "plain", "footnote"):
+        die("cite_style 只能是 superscript / plain / footnote，现在是：" + cite_style)
 
     for problem in lint(md_text, md.parent, meta):
         log("提示：" + problem)
@@ -281,11 +289,13 @@ def main():
 
     # 1) pandoc：正文（去 front matter）→ LaTeX 片段，Lua 过滤器加中文编号/图表号，listings 排代码
     body_src = work / "body_src.md"
-    body_src.write_text(FRONT.sub("", md_text, count=1), encoding="utf-8")
+    body_src.write_text(FRONT.sub("", md_text, count=1), encoding="utf-8", newline="\n")
     body_tex_raw = work / "body_raw.tex"
-    run_logged([pandoc, str(body_src), "-f", "markdown", "-t", "latex", "--listings",
+    # 裸网址自动转 \url 以便断行；关掉 ^上标^/~下标~ 语法，避免误伤 2^r、3~5 之类写法
+    run_logged([pandoc, str(body_src), "-f", "markdown+autolink_bare_uris-superscript-subscript",
+                "-t", "latex-smart", "--listings",
                 "--wrap=preserve", "-o", str(body_tex_raw),
-                "--lua-filter", str(FILTER), "-M", "numbering=" + numbering,
+                "--lua-filter", str(FILTER), "-M", "numbering=" + numbering, "-M", "cite_style=" + cite_style,
                 "--resource-path", str(md.parent)], "pandoc")
     body_tex = strip_listings_language(body_tex_raw.read_text(encoding="utf-8"))
     log("pandoc 转换完成（标题编号方案：%s；已清理 listings 语言标签）" % numbering)
@@ -314,19 +324,56 @@ def main():
                         [str(k) for k in listify(meta.get("keywords"))],
                         [str(p) for p in listify(meta.get("abstract_en"))],
                         [str(k) for k in listify(meta.get("keywords_en"))])
+    if not want_cover and meta.get("title_block") is not False:
+        # 没有封面时在第一页顶部放居中标题（之前每份无封面作业都要手工补）
+        tb = [r"\begin{center}", r"{\zihao{3}\heiti %s}\par" % latex_escape(title)]
+        if subtitle:
+            tb.append(r"\vspace{0.3em}{\zihao{4} %s}\par" % latex_escape(subtitle))
+        tb += [r"\end{center}", r"\vspace{0.5em}"]
+        front = front.replace(r"\pagenumbering{Roman}", r"\pagenumbering{Roman}" + "\n" + "\n".join(tb), 1)
+    if cite_style == "footnote":
+        # 脚注角标紧贴前一个字，不让它单独落到下一行行首
+        body_tex = body_tex.replace(r"\footnote{", r"\unskip\nobreak\footnote{")
     body = r"\pagenumbering{arabic}" + "\n" + body_tex
 
     # 4) 套模板
-    head_l = course or org or title
-    head_r = title if (course or org) else name
+    head_l = latex_escape(course or org or title)
+    head_r = latex_escape(title if (course or org) else name)
+    # 课程要求的页眉（如“学号 姓名”）：front matter 里写了就覆盖；写空串则该侧留空。
+    # \CJKsetecglue{} 去掉 xeCJK 在汉字与数字、“+”之间自动插的间距。
+    if "header_left" in meta:
+        head_l = r"{\CJKsetecglue{}%s}" % latex_escape(as_text(meta.get("header_left")))
+    if "header_right" in meta:
+        head_r = r"{\CJKsetecglue{}%s}" % latex_escape(as_text(meta.get("header_right")))
+
+    extra = []
+    line_skip = as_text(meta.get("line_skip"))
+    if line_skip:
+        # 固定行距（课程要求“固定值 20 磅”就写 20bp）：关掉 ctex 默认的 1.3 倍系数，再固定基线距离
+        if not re.fullmatch(r"\d+(\.\d+)?(bp|pt)", line_skip):
+            die("line_skip 要写成 20bp 这样的长度（Word 的“磅”就是 bp），现在是：" + line_skip)
+        # ctex 到 \begin{document} 才按 zihao 设定 \normalsize，所以挂在 begindocument/end 之后再改
+        extra += [r"\linespread{1}", r"\makeatletter",
+                  r"\AddToHook{begindocument/end}{\let\cr@normalsize\normalsize"
+                  r"\renewcommand\normalsize{\cr@normalsize\fontsize{\f@size}{%s}\selectfont}"
+                  r"\normalsize}" % line_skip,
+                  r"\makeatother"]
+    if cite_style == "footnote":
+        # 《法学研究》式页下注：圈码①②…，每页重新编号，脚注不跨页拆开
+        extra += [r"\usepackage{pifont}", r"\usepackage[perpage]{footmisc}",
+                  r"\renewcommand{\thefootnote}{\ding{\numexpr171+\value{footnote}\relax}}",
+                  r"\setlength{\footnotesep}{1.1em}", r"\interfootnotelinepenalty=10000",
+                  r"\makeatletter\renewcommand\@makefntext[1]{\noindent\hangindent=1.5em"
+                  r"\makebox[1.5em][l]{\@thefnmark}#1}\makeatother"]
     gpath = str(md.parent).replace("\\", "/")
     graphicspath = r"\graphicspath{{%s/}}" % gpath
     tex = TEMPLATE.read_text(encoding="utf-8")
     for token, value in [
         ("@@CLASSOPTS@@", class_opts),
         ("@@GRAPHICSPATH@@", graphicspath),
-        ("@@HEADL@@", latex_escape(head_l)),
-        ("@@HEADR@@", latex_escape(head_r)),
+        ("@@HEADL@@", head_l),
+        ("@@HEADR@@", head_r),
+        ("@@EXTRA@@", "\n".join(extra)),
         ("@@COVER@@", cover),
         ("@@FRONT@@", front),
         ("@@BODY@@", body),
@@ -334,7 +381,14 @@ def main():
         tex = tex.replace(token, value)
 
     report_tex = work / (md.stem + ".tex")
-    report_tex.write_text(tex, encoding="utf-8")
+    stamp = work / (md.stem + ".tex.sha256")  # 上次生成的 tex 指纹，用来发现手改
+    if report_tex.exists() and not opts.force:
+        cur = hashlib.sha256(report_tex.read_bytes()).hexdigest()
+        if not stamp.exists() or stamp.read_text(encoding="utf-8").strip() != cur:
+            die("%s 在上次生成后被改过（或不是本脚本生成的），直接重新生成会丢掉手改。"
+                "先把它和新生成的版本 diff，在现有 tex 上打补丁；确认不要手改时加 --force。" % report_tex, 5)
+    report_tex.write_text(tex, encoding="utf-8", newline="\n")  # 统一 LF，便于之后按 \n 打补丁
+    stamp.write_text(hashlib.sha256(report_tex.read_bytes()).hexdigest(), encoding="utf-8")
     log("已生成 LaTeX：" + str(report_tex))
 
     # 5) xelatex 跑两遍（cwd = report.md 所在目录，使 screenshots/... 相对路径可解析）
@@ -343,6 +397,13 @@ def main():
         tail = "\n".join([ln for ln in xlog.splitlines() if "!" in ln or "Error" in ln][-20:]) or xlog[-1500:]
         print(tail, file=sys.stderr)
         die("xelatex 编译失败，详见上方日志与 %s" % (work / (md.stem + ".log")), 4)
+
+    logfile = work / (md.stem + ".log")
+    logtext = logfile.read_text(encoding="utf-8", errors="replace") if logfile.exists() else ""
+    missing = sorted(set(re.findall(r"Missing character: There is no (\S+)", logtext)))
+    if missing:
+        log("警告：字体缺字形，PDF 里这些字符会直接消失：%s（改用 $\\gamma$ 这类数学写法，"
+            "或见 references/troubleshooting.md）" % " ".join(missing))
 
     final = out / (md.stem + ".pdf")
     if final.exists():

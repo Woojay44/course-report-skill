@@ -123,8 +123,95 @@ def main():
               r"\(x + 1\)" in body_tex
               and bool(re.search(r"\\\[\s*y\s*=\s*2\s*\\\]", body_tex)))
 
+    # ---- 回归：实际排版中反复踩过的坑（tests/regress.md）
+    rc, so, tex, body, full, out = _build("regress.md", [], child_env)
+    check("无题注表格能编译（No counter 'none'）", rc == 0, "退出码 %d" % rc)
+    check("生成的 tex 是 LF 换行", bool(tex) and "\r\n" not in tex)
+    check("裸网址转 \\url 可断行", body.count(r"\url{https://www.example.com") == 2)
+    check("希腊字母与 ≈ ′ 转数学，无缺字", r"\(\gamma\)" in body and r"\(\approx\)" in body
+          and "Missing character" not in _logtext(out, "regress") and "缺字形" not in so)
+    check("引号输出为中文全角", "“quoted text”" in body and "“中文引文”" in body and "``" not in body)
+    check("^ ~ 不被当成上下标", r"\textsuperscript" not in body and r"\textsubscript" not in body)
+    check("行内长代码可断行", r"/\allowbreak{}var" in body)
+
+    # ---- 定制选项（tests/options.md）：页眉、固定行距、平排引用、无封面标题块
+    rc, so, tex, body, full, out = _build("options.md", [], child_env)
+    check("options 构建成功", rc == 0, "退出码 %d" % rc)
+    check("自定义页眉", r"\fancyhead[R]{\small {\CJKsetecglue{}周三下午+第2次平时作业" in tex
+          and r"\fancyhead[L]{\small {\CJKsetecglue{}}}" in tex)
+    check("平排引用不转上标", r"平排引用探针{[}1{]}" in body and r"\textsuperscript" not in body)
+    check("无封面时有标题块", r"{\zihao{3}\heiti 选项探针报告}" in tex)
+    check("固定行距 20bp 且字号为小四", _line_metrics(out / "options.pdf") == (20.0, 12.0),
+          "实测 %s" % (_line_metrics(out / "options.pdf"),))
+    # 手改保护：改过 tex 再生成应拒绝（退出码 5），--force 可覆盖
+    tex_path = out / "work" / "options.tex"
+    if tex_path.exists():
+        with open(tex_path, "a", encoding="utf-8") as f:
+            f.write("% hand edit\n")
+        r = subprocess.run([sys.executable, str(HERE / "build_report.py"), str(SKILL / "tests" / "options.md"),
+                            "--out", str(out)], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=child_env)
+        check("手改过的 tex 不被覆盖", r.returncode == 5 and tex_path.read_text(encoding="utf-8").endswith("% hand edit\n"))
+
+    # ---- 页下注体例（tests/footnote.md）
+    rc, so, tex, body, full, out = _build("footnote.md", [], child_env)
+    check("footnote 构建成功", rc == 0, "退出码 %d" % rc)
+    check("页下注：圈码每页重排", r"\usepackage[perpage]{footmisc}" in tex and r"\ding{" in tex)
+    check("页下注：注号在句末标点前、引号外",
+          r"第一处事实\unskip\nobreak\footnote{" in tex and r"引文”\unskip\nobreak\footnote{" in tex)
+    check("页下注：[n] 不转上标", r"\textsuperscript" not in body)
+
     _summary()
     sys.exit(1 if any(not ok for _, ok in CHECKS) else 0)
+
+
+_TMPDIRS = []
+
+
+def _build(md_name, extra_args, env):
+    """构建 tests/<md_name>，返回 (退出码, stdout, 整份 tex, 正文 tex, PDF 文字, 输出目录)。"""
+    td = tempfile.TemporaryDirectory()
+    _TMPDIRS.append(td)
+    out = Path(td.name)
+    md = SKILL / "tests" / md_name
+    r = subprocess.run([sys.executable, str(HERE / "build_report.py"), str(md), "--out", str(out)] + extra_args,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    if r.returncode != 0:
+        print(r.stdout[-800:], r.stderr[-800:])
+    tex_path = out / "work" / (md.stem + ".tex")
+    tex = tex_path.read_bytes().decode("utf-8") if tex_path.exists() else ""
+    raw = out / "work" / "body_raw.tex"
+    body = raw.read_text(encoding="utf-8") if raw.exists() else ""
+    pdf = out / (md.stem + ".pdf")
+    full = "\n".join(pdf_text_pages(pdf) or []) if pdf.exists() else ""
+    return r.returncode, r.stdout, tex, body, full, out
+
+
+def _logtext(out, stem):
+    p = out / "work" / (stem + ".log")
+    return p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+
+
+def _line_metrics(pdf):
+    """正文段落的（基线间距, 字号），用来核对固定行距；缺 pymupdf 或读不到时返回 None。"""
+    try:
+        import pymupdf
+    except ImportError:
+        return None
+    if not Path(pdf).exists():
+        return None
+    ys, sizes = set(), set()
+    for b in pymupdf.open(str(pdf))[0].get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            t = "".join(s["text"] for s in ln["spans"])
+            if "固定行距" in t or "相邻两行" in t or "与字号无关" in t:
+                ys.add(round(ln["spans"][0]["origin"][1], 2))
+                sizes.add(round(ln["spans"][0]["size"], 1))
+    ys = sorted(ys)
+    gaps = {round(b - a, 1) for a, b in zip(ys, ys[1:])}
+    if len(gaps) != 1 or len(sizes) != 1:
+        return (sorted(gaps), sorted(sizes))
+    return (gaps.pop(), sizes.pop())
 
 
 def _summary():

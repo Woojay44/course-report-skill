@@ -36,7 +36,21 @@ description: 中文课程报告的排版与交付：把结构化 Markdown 排成
 5. 逐页检查 PDF：`python scripts/preview_pages.py out/<名称>.pdf` 把每页转成 PNG 后看图，见下方“验收”。
 6. 交付 `out/<名称>.pdf`。中间文件（`.tex`、`.log` 等）在 `out/work/` 下，便于排查，不必交付。
 
-可选参数：`--numbering cn|decimal|manual`（标题编号）、`--class-opts "11pt,a4paper"`（文档类选项）、`--no-cover`、`--no-toc`、`--keep-tex`。
+可选参数：`--numbering cn|decimal|manual`（标题编号）、`--class-opts "11pt,a4paper"`（文档类选项）、`--no-cover`、`--no-toc`、`--keep-tex`、`--cite-style superscript|plain|footnote`、`--force`。
+
+### 课程格式和默认不一样时
+
+先查下面能不能用 front matter 直接满足（写法见 `references/markdown-spec.md`），满足不了再改 `out/work/*.tex`：
+
+| 课程要求 | 写法 |
+|---|---|
+| 不要封面 | `cover: false`（第一页顶部自动放居中标题；不要标题再加 `title_block: false`） |
+| 页眉写学号姓名等 | `header_left:` / `header_right:`，写空串则该侧留空 |
+| 小四、固定值 20 磅 | `class_opts: "a4paper,zihao=-4"` + `line_skip: 20bp`（Word 的“磅”就是 bp） |
+| 引用平排 [1] | `cite_style: plain` |
+| 《法学研究》式页下注（①②每页重排） | `cite_style: footnote`，注释用 pandoc 脚注 `^[……]`；注号自动挪到句末标点前，引号后的留在引号外 |
+
+**改过 `out/work/*.tex` 之后**：再跑 `build_report.py` 会拒绝覆盖（退出码 5），防止丢掉手改。要重出 PDF 就在现有 tex 上打补丁后用 xelatex 编两遍；确实要从 md 重新生成时，先把新旧 tex diff、把手改部分补回去，再加 `--force`。生成的 tex 统一是 LF 换行，补丁脚本按 `\n` 匹配即可。
 
 ### 项目材料起草（基础规则，完整写作模式将单独提供）
 
@@ -71,7 +85,9 @@ description: 中文课程报告的排版与交付：把结构化 Markdown 排成
 
 `python scripts/preview_pages.py out/<名称>.pdf` 逐页转 PNG 后逐页看：封面单独一页无页码、信息表字段不折行；目录紧跟封面、单栏连续、点线引导、页码正确、翻页处没有异常大片留白；摘要无灰底无边框；正文首页页码为 1；三线表为 booktabs 三线、题注在表上、数字没被挤断；代码框不越界、长行已换行；图在图题之上、含图表页无越界；参考文献页和末页无异常空白。
 
-改过脚本或模板、或怀疑环境有问题时运行 `python scripts/selftest.py`：用 `tests/sample.md` 跑一遍完整流程，再用 `tests/variant.md` 带 `--no-cover --no-toc` 和数字编号跑一遍，检查结构、版面与各开关共 22 项，结果为 PASS / FAIL。
+读脚本输出里的“警告：字体缺字形”：列出的字符在 PDF 里会直接消失，必须处理（常见希腊字母、≈ ≤ ≥ ′ 已自动转数学）。
+
+改过脚本或模板、或怀疑环境有问题时运行 `python scripts/selftest.py`：用 `tests/` 下五份样例（完整样例、无封面变体、踩坑回归、定制选项、页下注）跑完整流程，检查结构、版面、各开关与已知坑共 39 项，结果为 PASS / FAIL。
 
 ## 交付说明（至多三行）
 
@@ -85,3 +101,4 @@ description: 中文课程报告的排版与交付：把结构化 Markdown 排成
 - 写作模式：不编造事实、数据、引用。
 - 不用空格或连续空段落模拟缩进、居中、分页、封面留白。
 - 不手拼目录、不手写分页/分栏；出现断页或异常留白先看 `references/troubleshooting.md`。
+- 不要为了“图跟着文字走”把所有图改成 `[H]`：放不下的图会整张跳页，上一页底部空出一大块。先缩图宽（`{width=70%}`），只有正文写“上图”的才固定。

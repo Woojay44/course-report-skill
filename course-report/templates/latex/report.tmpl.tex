@@ -22,6 +22,10 @@
 \usepackage{listings}
 \usepackage{fancyhdr}
 \usepackage[colorlinks,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+% 长网址可在任意字符处断行（xurl）；精简版 TeX 没有 xurl 时退回 url 包的默认断行
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{}
+% pandoc 给无题注的表格写 \def\LTcaptype{none}，需要这个空计数器，否则报 No counter 'none' defined
+\newcounter{none}
 
 % ---------- 版式 ----------
 \setlist{nosep,leftmargin=2em}
@@ -92,6 +96,9 @@
   \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
   \else\usebox\pandoc@box\fi}
 \makeatother
+
+% front matter 选项（固定行距、页下注体例等）生成的导言区代码
+@@EXTRA@@
 
 \begin{document}
 
