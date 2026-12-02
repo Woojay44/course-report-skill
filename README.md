@@ -21,6 +21,7 @@ docs/issues.md          v2（DOCX 版）问题清单，留作历史
 docs/CHANGELOG.md       版本更新记录
 tools/package.py        打包成 dist/course-report-<版本>.zip
 tools/test_package.py   打包测试（确认个人署名等文件不进 zip）
+tools/test_check_delivery.py   交付检查脚本的测试
 ```
 
 ## 个人默认署名
@@ -34,7 +35,10 @@ python course-report/scripts/probe_env.py      # 环境探测
 python course-report/scripts/selftest.py       # 自检（LaTeX 全流程 + PDF 结构与版面）
 python course-report/scripts/build_report.py report.md --out out/   # → out/report.pdf
 python course-report/scripts/preview_pages.py out/report.pdf        # 逐页 PNG
+python course-report/scripts/check_delivery.py out/report.pdf [代码包.zip]   # 交付检查：工具痕迹、PDF 元数据、图表编号、页底留白
 ```
+
+课程格式和默认不同（无封面、页眉写学号姓名、固定行距、引用平排或页下注等）时，在 front matter 里用 `header_left` / `header_right`、`line_skip`、`cite_style` 等选项，写法见 `course-report/references/markdown-spec.md`。
 
 ## 打包
 
